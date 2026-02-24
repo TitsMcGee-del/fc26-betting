@@ -2967,6 +2967,7 @@
     let globalTeamStats = {};
     let globalMatches = {};
     let betSlip = [];
+    let cachedTotalOdds = 1; // Performance optimization for input event
     let betCart = []; // Saved bet slips for later
     let outrightMarket = { open: false, odds: {} };
     let selectedOutrightTeam = null;
@@ -5086,7 +5087,7 @@
 
       const stake = parseFloat(stakeInput.value) || 0;
       const isParlay = document.getElementById('is-parlay') && document.getElementById('is-parlay').checked;
-      const totalOdds = betSlip.reduce((acc, item) => acc * parseFloat(item.odd), 1);
+      const totalOdds = cachedTotalOdds;
 
       const potential = (isParlay || betSlip.length === 1) ? (stake * totalOdds) : (stake * betSlip.length);
       potentialValue.textContent = `$${potential.toFixed(2)}`;
@@ -5164,6 +5165,7 @@
 
       const isParlay = document.getElementById('is-parlay') && document.getElementById('is-parlay').checked;
       const totalOdds = betSlip.reduce((acc, item) => acc * parseFloat(item.odd), 1);
+      cachedTotalOdds = totalOdds;
 
       // Update potential win display efficiently
       updateSlipPotential();

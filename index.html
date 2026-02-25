@@ -3371,7 +3371,10 @@
     // --- DATA SYNC ---
     function initListeners() {
       db.ref('teams').on('value', s => {
-        globalTeams = Object.values(s.val() || {});
+        globalTeams = Object.values(s.val() || {}).map(t => {
+          t.calculatedStrength = calcStrength(t.history);
+          return t;
+        });
         updateDropdowns(globalTeams);
         if (isAdmin) renderAdminTeamsTable(globalTeams);
         updateStandings(globalTeams, globalMatches);
@@ -3383,8 +3386,6 @@
         if (isAdmin) {
           renderAdminMatches(globalMatches);
           renderBracketView(globalMatches);
-          // Ensure team table is visible even if teams listener fired early
-          if (globalTeams.length) renderAdminTeamsTable(globalTeams);
         } else {
           renderUserOdds(globalMatches);
           renderMyMatches(globalMatches); // Self-report feature
@@ -3535,8 +3536,8 @@
 
     // --- ODDS CALC ---
     function calculateOddsForTeams(t1, t2) {
-      let sH = calcStrength(t1.history);
-      let sA = calcStrength(t2.history);
+      let sH = t1.calculatedStrength !== undefined ? t1.calculatedStrength : calcStrength(t1.history);
+      let sA = t2.calculatedStrength !== undefined ? t2.calculatedStrength : calcStrength(t2.history);
       if (sH === 0 && sA === 0) { sH = 1; sA = 1; }
       if (sH === 0) sH = 0.1;
       if (sA === 0) sA = 0.1;
@@ -5041,7 +5042,7 @@
         while (hist.length < 5) hist.push('-');
         hist = hist.slice(0, 5);
 
-        const str = calcStrength(hist).toFixed(2);
+        const str = (t.calculatedStrength !== undefined ? t.calculatedStrength : calcStrength(hist)).toFixed(2);
         const histInputs = hist.map((val, i) =>
           `<input class="hist-input" value="${val}" onfocus="this.select()" onchange="updateHistory('${t.id}', ${i}, this.value)">`
         ).join('');
@@ -5464,7 +5465,7 @@
         .map(t => ({
           id: t.id,
           name: t.name,
-          strength: calcStrength(t.history) || 0.5
+          strength: (t.calculatedStrength !== undefined ? t.calculatedStrength : calcStrength(t.history)) || 0.5
         }));
 
       // Find total strength
@@ -5506,7 +5507,7 @@
       // Exclude Group E teams from outright betting
       const html = globalTeams.filter(t => t.group !== 'E').map(t => {
         const odds = outrightMarket.odds?.[t.id] || '0.00';
-        const strength = calcStrength(t.history).toFixed(2);
+        const strength = (t.calculatedStrength !== undefined ? t.calculatedStrength : calcStrength(t.history)).toFixed(2);
         return `
           <div class="admin-outright-row">
             <span class="team-name">${t.name}</span>

@@ -3398,19 +3398,18 @@
         const histRef = db.ref('history');
         const parlaysRef = db.ref('parlays');
 
+        let adminHistory = {};
+        let adminParlays = {};
+
         histRef.on('value', s => {
-          const h = s.val();
-          parlaysRef.once('value', p => {
-            renderAdminBetHistory(h, p.val(), globalMatches);
-            renderAnalytics(h); // Analytics might need parlay update too eventually
-          });
+          adminHistory = s.val() || {};
+          renderAdminBetHistory(adminHistory, adminParlays, globalMatches);
+          renderAnalytics(adminHistory); // Analytics might need parlay update too eventually
         });
         parlaysRef.on('value', s => {
-          const p = s.val();
-          histRef.once('value', h => {
-            renderAdminBetHistory(h.val(), p, globalMatches);
-            renderActiveParlays(p, globalMatches); // New function for active parlays
-          });
+          adminParlays = s.val() || {};
+          renderAdminBetHistory(adminHistory, adminParlays, globalMatches);
+          renderActiveParlays(adminParlays, globalMatches); // New function for active parlays
         });
 
         db.ref('bets').on('value', s => {
@@ -3424,17 +3423,18 @@
         const histRef = db.ref(`history/${currentUser}`);
         const parlaysRef = db.ref(`parlays/${currentUser}`);
 
+        let userHistory = {};
+        let userParlays = {};
+
         histRef.on('value', s => {
-          const h = s.val();
-          parlaysRef.once('value', p => {
-            renderUserBetHistory(h, p.val(), globalMatches);
-          });
+          userHistory = s.val() || {};
+          renderUserBetHistory(userHistory, userParlays, globalMatches);
+          renderUserResolvedBets(userHistory, userParlays);
         });
         parlaysRef.on('value', s => {
-          const p = s.val();
-          histRef.once('value', h => {
-            renderUserBetHistory(h.val(), p, globalMatches);
-          });
+          userParlays = s.val() || {};
+          renderUserBetHistory(userHistory, userParlays, globalMatches);
+          renderUserResolvedBets(userHistory, userParlays);
         });
 
         // Notification listener - add to dropdown and show toast
@@ -3492,17 +3492,6 @@
           renderLeaderboard(s.val());
         });
 
-        // Resolved bets listener (history + parlays with won/lost/cashed_out status)
-        db.ref(`history/${currentUser}`).on('value', histSnap => {
-          db.ref(`parlays/${currentUser}`).once('value', parlaySnap => {
-            renderUserResolvedBets(histSnap.val(), parlaySnap.val());
-          });
-        });
-        db.ref(`parlays/${currentUser}`).on('value', parlaySnap => {
-          db.ref(`history/${currentUser}`).once('value', histSnap => {
-            renderUserResolvedBets(histSnap.val(), parlaySnap.val());
-          });
-        });
       }
     }
 

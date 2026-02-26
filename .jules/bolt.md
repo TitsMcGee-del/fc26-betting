@@ -1,3 +1,3 @@
-## 2024-05-24 - [Input Event Optimization]
-**Learning:** In vanilla JS apps without a virtual DOM, re-rendering entire lists (via `innerHTML`) on high-frequency events like `input` causes significant layout thrashing.
-**Action:** Always decouple calculation logic from rendering logic. Ensure `oninput` handlers only update specific text nodes, not rebuild parent containers.
+## 2024-05-22 - eliminating N+1 Firebase fetches
+**Learning:** Firebase `on()` listeners that contain nested `once()` fetches to related data paths create a massive N+1 (or M*N) fetch problem. Every update to the parent path triggers a full download of the child path, and vice versa if cross-linked.
+**Action:** Always cache Firebase data in local state variables within the listener scope and use those variables for rendering, rather than re-fetching data inside the callback.

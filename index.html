@@ -3578,9 +3578,15 @@
     async function generateGroupMatches(legs) {
       if (!confirm(`Generate ${legs}-leg matches for A, B, C, D (Excluding E)?`)) return;
 
+      // ⚡ Bolt: Optimize checkExists by pre-calculating a Set of existing matches
+      // This reduces lookup time from O(N) to O(1) inside the generation loop
+      const existingMatchSet = new Set(
+        Object.values(globalMatches || {}).map(m => `${m.homeId}_${m.awayId}`)
+      );
+
       // Check existing matches to prevent duplicates
       const checkExists = (hId, aId) => {
-        return Object.values(globalMatches || {}).some(m => m.homeId === hId && m.awayId === aId);
+        return existingMatchSet.has(`${hId}_${aId}`);
       };
 
       const grouped = {};

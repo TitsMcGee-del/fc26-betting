@@ -3383,8 +3383,12 @@
         if (isAdmin) {
           renderAdminMatches(globalMatches);
           renderBracketView(globalMatches);
-          // Ensure team table is visible even if teams listener fired early
-          if (globalTeams.length) renderAdminTeamsTable(globalTeams);
+          // ⚡ Bolt: Only render team table as a fallback if it's currently empty
+          // Prevents O(N) DOM thrashing on every match update
+          const teamsBody = document.getElementById('admin-teams-body');
+          if (globalTeams.length && (!teamsBody || !teamsBody.innerHTML.trim() || teamsBody.innerHTML.includes('No teams registered'))) {
+            renderAdminTeamsTable(globalTeams);
+          }
         } else {
           renderUserOdds(globalMatches);
           renderMyMatches(globalMatches); // Self-report feature
@@ -3578,9 +3582,18 @@
     async function generateGroupMatches(legs) {
       if (!confirm(`Generate ${legs}-leg matches for A, B, C, D (Excluding E)?`)) return;
 
+      // ⚡ Bolt: Pre-calculate existing match combinations in a Set for O(1) lookup
+      // Reduces complexity from O(T² * M) to O(T² + M) when generating group matches
+      const existingMatchPairs = new Set();
+      Object.values(globalMatches || {}).forEach(m => {
+        if (m.homeId && m.awayId) {
+          existingMatchPairs.add(`${m.homeId}_${m.awayId}`);
+        }
+      });
+
       // Check existing matches to prevent duplicates
       const checkExists = (hId, aId) => {
-        return Object.values(globalMatches || {}).some(m => m.homeId === hId && m.awayId === aId);
+        return existingMatchPairs.has(`${hId}_${aId}`);
       };
 
       const grouped = {};

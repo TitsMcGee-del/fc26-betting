@@ -3384,7 +3384,11 @@
           renderAdminMatches(globalMatches);
           renderBracketView(globalMatches);
           // Ensure team table is visible even if teams listener fired early
-          if (globalTeams.length) renderAdminTeamsTable(globalTeams);
+          // ⚡ Bolt: Prevent redundant O(N) DOM re-renders by conditionally firing only if empty
+          const teamBody = document.getElementById('admin-teams-body');
+          if (globalTeams.length && teamBody && !teamBody.innerHTML.trim()) {
+            renderAdminTeamsTable(globalTeams);
+          }
         } else {
           renderUserOdds(globalMatches);
           renderMyMatches(globalMatches); // Self-report feature

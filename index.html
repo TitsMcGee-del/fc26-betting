@@ -3371,7 +3371,11 @@
     // --- DATA SYNC ---
     function initListeners() {
       db.ref('teams').on('value', s => {
-        globalTeams = Object.values(s.val() || {});
+        globalTeams = Object.values(s.val() || {}).map(t => {
+          // Bolt: Pre-calculate strength to avoid O(N) in render loops
+          t.strength = calcStrength(t.history);
+          return t;
+        });
         updateDropdowns(globalTeams);
         if (isAdmin) renderAdminTeamsTable(globalTeams);
         updateStandings(globalTeams, globalMatches);
@@ -3535,8 +3539,8 @@
 
     // --- ODDS CALC ---
     function calculateOddsForTeams(t1, t2) {
-      let sH = calcStrength(t1.history);
-      let sA = calcStrength(t2.history);
+      let sH = t1.strength !== undefined ? t1.strength : calcStrength(t1.history); // Bolt: Use pre-calculated strength
+      let sA = t2.strength !== undefined ? t2.strength : calcStrength(t2.history); // Bolt: Use pre-calculated strength
       if (sH === 0 && sA === 0) { sH = 1; sA = 1; }
       if (sH === 0) sH = 0.1;
       if (sA === 0) sA = 0.1;
@@ -5041,7 +5045,7 @@
         while (hist.length < 5) hist.push('-');
         hist = hist.slice(0, 5);
 
-        const str = calcStrength(hist).toFixed(2);
+        const str = (t.strength !== undefined ? t.strength : calcStrength(hist)).toFixed(2); // Bolt: Use pre-calculated strength
         const histInputs = hist.map((val, i) =>
           `<input class="hist-input" value="${val}" onfocus="this.select()" onchange="updateHistory('${t.id}', ${i}, this.value)">`
         ).join('');
@@ -5464,7 +5468,7 @@
         .map(t => ({
           id: t.id,
           name: t.name,
-          strength: calcStrength(t.history) || 0.5
+          strength: (t.strength !== undefined ? t.strength : calcStrength(t.history)) || 0.5 // Bolt: Use pre-calculated strength
         }));
 
       // Find total strength
@@ -5506,7 +5510,7 @@
       // Exclude Group E teams from outright betting
       const html = globalTeams.filter(t => t.group !== 'E').map(t => {
         const odds = outrightMarket.odds?.[t.id] || '0.00';
-        const strength = calcStrength(t.history).toFixed(2);
+        const strength = (t.strength !== undefined ? t.strength : calcStrength(t.history)).toFixed(2); // Bolt: Use pre-calculated strength
         return `
           <div class="admin-outright-row">
             <span class="team-name">${t.name}</span>

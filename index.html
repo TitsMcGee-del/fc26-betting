@@ -3383,8 +3383,12 @@
         if (isAdmin) {
           renderAdminMatches(globalMatches);
           renderBracketView(globalMatches);
-          // Ensure team table is visible even if teams listener fired early
-          if (globalTeams.length) renderAdminTeamsTable(globalTeams);
+          // Prevent redundant re-renders of the teams table on every match update.
+          // The teams listener handles updates; this fallback only renders if the container is empty,
+          // avoiding synchronous layout/reflow penalties.
+          if (globalTeams.length && document.getElementById('admin-teams-body')?.children.length === 0) {
+            renderAdminTeamsTable(globalTeams);
+          }
         } else {
           renderUserOdds(globalMatches);
           renderMyMatches(globalMatches); // Self-report feature

@@ -3384,7 +3384,9 @@
           renderAdminMatches(globalMatches);
           renderBracketView(globalMatches);
           // Ensure team table is visible even if teams listener fired early
-          if (globalTeams.length) renderAdminTeamsTable(globalTeams);
+          // Optimization: Avoid redundant renders on match updates by checking if container is empty
+          // Using children.length avoids forcing a synchronous layout/reflow penalty
+          if (globalTeams.length && document.getElementById('admin-teams-body')?.children.length === 0) renderAdminTeamsTable(globalTeams);
         } else {
           renderUserOdds(globalMatches);
           renderMyMatches(globalMatches); // Self-report feature

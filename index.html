@@ -5258,7 +5258,7 @@
     }
 
     async function checkParlays(matchId, score) {
-      // This function checks ALL active parlays to see if they are affected by this match result
+      // ⚡ Bolt: Eliminate N+1 sequential read bottleneck by using two-pass strategy
       const snap = await db.ref('parlays').once('value');
       const allParlays = snap.val() || {};
       const updates = {};
@@ -5266,7 +5266,10 @@
       const [h, a] = score.split('-').map(Number);
       const actual = h > a ? '1' : h < a ? '2' : 'X';
 
-      // Loop users
+      const usersToUpdate = new Set();
+      const userPayouts = {};
+
+      // First pass: Calculate parlay statuses and accumulate payouts
       for (const [user, userParlays] of Object.entries(allParlays)) {
         for (const [pId, parlay] of Object.entries(userParlays)) {
           if (parlay.status !== 'pending') continue;
@@ -5288,9 +5291,6 @@
           }
 
           // If leg won, we need to check if ALL legs are now won
-          // We need to fetch current results for all other legs to be sure, 
-          // OR we can trust that 'pending' means we verify on every relevant update.
-          // Better: Verify all legs now.
           let allWon = true;
           for (const l of parlay.legs) {
             if (l.matchId === matchId) continue; // We know this one won
@@ -5301,8 +5301,6 @@
             const [lh, la] = m.result.split('-').map(Number);
             const lActual = lh > la ? '1' : lh < la ? '2' : 'X';
             if (l.outcome !== lActual) {
-              // This case implies a previous match was updated but parlay wasn't? 
-              // Should have been caught. Assume lost.
               updates[`parlays/${user}/${pId}/status`] = 'lost';
               allWon = false; break;
             }
@@ -5313,22 +5311,24 @@
             updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
             const payout = parlay.stake * parlay.totalOdds;
 
-            // Fetch user creds again in case multiple updates
-            // We can't do await here inside sync loop comfortably without careful batching, 
-            // but we can trust the previous read or just do a transaction. 
-            // Simple path: read updates from 'updates' obj if present? No.
-            // Just push a credit update.
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            let cur = userSnap.val() || 0;
-            // If we already have a credit update for this user in `updates`, use it
-            if (updates[`users/${user}/credits`]) cur = updates[`users/${user}/credits`];
-
-            updates[`users/${user}/credits`] = cur + payout;
+            usersToUpdate.add(user);
+            userPayouts[user] = (userPayouts[user] || 0) + payout;
 
             const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
             updates[`notifications/${user}/${notifKey}`] = `🎉 PARLAY WON! All legs correct - Payout: +${payout.toFixed(2)}`;
           }
         }
+      }
+
+      // Second pass: Concurrent fetch for users needing credit updates
+      const usersArr = Array.from(usersToUpdate);
+      if (usersArr.length > 0) {
+        const credSnaps = await Promise.all(usersArr.map(u => db.ref(`users/${u}/credits`).once('value')));
+        usersArr.forEach((user, idx) => {
+          let cur = credSnaps[idx].val() || 0;
+          if (updates[`users/${user}/credits`] !== undefined) cur = updates[`users/${user}/credits`];
+          updates[`users/${user}/credits`] = cur + userPayouts[user];
+        });
       }
 
       await db.ref().update(updates);

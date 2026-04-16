@@ -3765,12 +3765,18 @@
         return { wId: hId, wName: hName, lId: aId, lName: aName };
       };
 
-      // Check for Quarter-Finals progression to Semi-Finals
-      const qf1Matches = Object.values(matches).filter(m => m.stage === 'QF1');
-      const qf2Matches = Object.values(matches).filter(m => m.stage === 'QF2');
-      const qf3Matches = Object.values(matches).filter(m => m.stage === 'QF3');
-      const qf4Matches = Object.values(matches).filter(m => m.stage === 'QF4');
+      // Single pass to collect matches by stage
+      const qf1Matches = [], qf2Matches = [], qf3Matches = [], qf4Matches = [], sf1Matches = [], sf2Matches = [];
+      for (const m of Object.values(matches)) {
+        if (m.stage === 'QF1') qf1Matches.push(m);
+        else if (m.stage === 'QF2') qf2Matches.push(m);
+        else if (m.stage === 'QF3') qf3Matches.push(m);
+        else if (m.stage === 'QF4') qf4Matches.push(m);
+        else if (m.stage === 'SF1' && !m.pending) sf1Matches.push(m);
+        else if (m.stage === 'SF2' && !m.pending) sf2Matches.push(m);
+      }
 
+      // Check for Quarter-Finals progression to Semi-Finals
       const hasQFMatches = qf1Matches.length > 0 || qf2Matches.length > 0 || qf3Matches.length > 0 || qf4Matches.length > 0;
 
       if (hasQFMatches) {
@@ -3821,9 +3827,6 @@
       }
 
       // Check for Semi-Finals to Finals progression
-      const sf1Matches = Object.values(matches).filter(m => m.stage === 'SF1' && !m.pending);
-      const sf2Matches = Object.values(matches).filter(m => m.stage === 'SF2' && !m.pending);
-
       if (sf1Matches.length === 0) return;
 
       const sf1Done = isDone(sf1Matches);
@@ -4455,20 +4458,28 @@
     }
 
     function renderBracketView(matches) {
+      // Arrays for groups
+      const qf1 = [], qf2 = [], qf3 = [], qf4 = [], sf1 = [], sf2 = [];
+      let fin = null, third = null;
+
+      // Single pass to collect matches by stage
+      for (const m of Object.values(matches)) {
+        if (m.stage === 'QF1') qf1.push(m);
+        else if (m.stage === 'QF2') qf2.push(m);
+        else if (m.stage === 'QF3') qf3.push(m);
+        else if (m.stage === 'QF4') qf4.push(m);
+        else if (m.stage === 'SF1') sf1.push(m);
+        else if (m.stage === 'SF2') sf2.push(m);
+        else if (m.stage === 'FINAL' && !fin) fin = m;
+        else if (m.stage === '3RD' && !third) third = m;
+      }
+
       // Quarter-Finals
-      const qf1 = Object.values(matches).filter(m => m.stage === 'QF1');
-      const qf2 = Object.values(matches).filter(m => m.stage === 'QF2');
-      const qf3 = Object.values(matches).filter(m => m.stage === 'QF3');
-      const qf4 = Object.values(matches).filter(m => m.stage === 'QF4');
       const hasQF = qf1.length > 0 || qf2.length > 0 || qf3.length > 0 || qf4.length > 0;
 
-      // Semi-Finals
-      const sf1 = Object.values(matches).filter(m => m.stage === 'SF1');
-      const sf2 = Object.values(matches).filter(m => m.stage === 'SF2');
-
       // Finals
-      const fin = Object.values(matches).find(m => m.stage === 'FINAL') || { home: 'TBD', away: 'TBD', result: '', pending: true };
-      const third = Object.values(matches).find(m => m.stage === '3RD') || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      fin = fin || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      third = third || { home: 'TBD', away: 'TBD', result: '', pending: true };
 
       // Get first match from array or create TBD
       const getMatch = (arr) => arr.length > 0 ? arr[0] : { home: 'TBD', away: 'TBD', result: '', pending: true };

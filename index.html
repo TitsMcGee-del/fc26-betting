@@ -5258,7 +5258,7 @@
     }
 
     async function checkParlays(matchId, score) {
-      // This function checks ALL active parlays to see if they are affected by this match result
+      // ⚡ Bolt: Eliminate N+1 Firebase reads by pre-calculating winning users and fetching credits concurrently
       const snap = await db.ref('parlays').once('value');
       const allParlays = snap.val() || {};
       const updates = {};
@@ -5266,7 +5266,10 @@
       const [h, a] = score.split('-').map(Number);
       const actual = h > a ? '1' : h < a ? '2' : 'X';
 
-      // Loop users
+      // Pass 1: Identify winning users and apply synchronous "lost" updates
+      const pendingWins = [];
+      const usersToFetch = new Set();
+
       for (const [user, userParlays] of Object.entries(allParlays)) {
         for (const [pId, parlay] of Object.entries(userParlays)) {
           if (parlay.status !== 'pending') continue;
@@ -5309,26 +5312,39 @@
           }
 
           if (allWon) {
-            updates[`parlays/${user}/${pId}/status`] = 'won';
-            updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
-            const payout = parlay.stake * parlay.totalOdds;
-
-            // Fetch user creds again in case multiple updates
-            // We can't do await here inside sync loop comfortably without careful batching, 
-            // but we can trust the previous read or just do a transaction. 
-            // Simple path: read updates from 'updates' obj if present? No.
-            // Just push a credit update.
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            let cur = userSnap.val() || 0;
-            // If we already have a credit update for this user in `updates`, use it
-            if (updates[`users/${user}/credits`]) cur = updates[`users/${user}/credits`];
-
-            updates[`users/${user}/credits`] = cur + payout;
-
-            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-            updates[`notifications/${user}/${notifKey}`] = `🎉 PARLAY WON! All legs correct - Payout: +${payout.toFixed(2)}`;
+            pendingWins.push({ user, pId, parlay });
+            usersToFetch.add(user);
           }
         }
+      }
+
+      // Concurrently fetch credits for all winning users
+      const userCredits = {};
+      if (usersToFetch.size > 0) {
+        const creditPromises = Array.from(usersToFetch).map(async (user) => {
+          const userSnap = await db.ref(`users/${user}/credits`).once('value');
+          userCredits[user] = userSnap.val() || 0;
+        });
+        await Promise.all(creditPromises);
+      }
+
+      // Pass 2: Apply winning updates
+      for (const item of pendingWins) {
+        const { user, pId, parlay } = item;
+
+        updates[`parlays/${user}/${pId}/status`] = 'won';
+        updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
+        const payout = parlay.stake * parlay.totalOdds;
+
+        let cur = userCredits[user];
+        // If we already have a credit update for this user in `updates`, use it
+        if (updates[`users/${user}/credits`] !== undefined) {
+           cur = updates[`users/${user}/credits`];
+        }
+        updates[`users/${user}/credits`] = cur + payout;
+
+        const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+        updates[`notifications/${user}/${notifKey}`] = `🎉 PARLAY WON! All legs correct - Payout: +${payout.toFixed(2)}`;
       }
 
       await db.ref().update(updates);

@@ -1,3 +1,3 @@
-## 2024-05-24 - [Input Event Optimization]
-**Learning:** In vanilla JS apps without a virtual DOM, re-rendering entire lists (via `innerHTML`) on high-frequency events like `input` causes significant layout thrashing.
-**Action:** Always decouple calculation logic from rendering logic. Ensure `oninput` handlers only update specific text nodes, not rebuild parent containers.
+## 2024-04-29 - Firebase N+1 Reads in Vanilla JS Loops
+**Learning:** In NoSQL databases like Firebase, performing sequential `await db.ref(path).once()` calls inside loops (like settling bets for multiple users) creates massive N+1 read bottlenecks, increasing execution time exponentially based on user count due to individual network roundtrips.
+**Action:** When iterating over collections where specific external paths are needed, pre-filter to find only the necessary keys (e.g. winning users), construct an array of Promises, and execute a single `Promise.all` fetch concurrently before processing the updates synchronously.

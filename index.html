@@ -3569,9 +3569,21 @@
     function calcStrength(hist) {
       if (!hist) return 0;
       const arr = Array.isArray(hist) ? hist : Object.values(hist);
-      const nums = arr.filter(x => x !== '-' && !isNaN(parseFloat(x))).map(Number);
-      if (nums.length === 0) return 0;
-      return nums.reduce((a, b) => a + b, 0) / nums.length;
+      // Optimized to use a single loop instead of chained .filter().map().reduce()
+      // to reduce garbage collection overhead and CPU usage in high-frequency calculations.
+      let sum = 0;
+      let count = 0;
+      for (const x of arr) {
+        if (x !== '-') {
+          const num = parseFloat(x);
+          if (!isNaN(num)) {
+            sum += num;
+            count++;
+          }
+        }
+      }
+      if (count === 0) return 0;
+      return sum / count;
     }
 
     // --- GENERATORS ---

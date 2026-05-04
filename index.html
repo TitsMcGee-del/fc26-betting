@@ -5583,15 +5583,27 @@
           const allBets = betsSnap.val() || {};
           const updates = {};
 
+          // Bolt: Optimize N+1 read bottleneck by fetching winning user credits concurrently
+          // Pass 1: Identify winning users
+          const winningUsers = new Set();
+          for (const [user, bet] of Object.entries(allBets)) {
+            if (bet.teamId === winnerId) winningUsers.add(user);
+          }
+
+          // Fetch only winning users' credits concurrently
+          const userCredits = {};
+          await Promise.all(Array.from(winningUsers).map(async (user) => {
+            const userSnap = await db.ref(`users/${user}/credits`).once('value');
+            userCredits[user] = userSnap.val() || 0;
+          }));
+
+          // Pass 2: Apply updates
           for (const [user, bet] of Object.entries(allBets)) {
             const isWinner = bet.teamId === winnerId;
             const payout = isWinner ? bet.stake * parseFloat(bet.odds) : 0;
 
-            // Get user credits
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const currentCredits = userSnap.val() || 0;
-
             if (isWinner) {
+              const currentCredits = userCredits[user] || 0;
               updates[`users/${user}/credits`] = currentCredits + payout;
               const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
               updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;

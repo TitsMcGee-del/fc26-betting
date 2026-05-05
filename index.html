@@ -4455,20 +4455,33 @@
     }
 
     function renderBracketView(matches) {
+      // Bolt: Consolidate multiple .filter() array passes into a single grouping loop
+      const grouped = { qf1: [], qf2: [], qf3: [], qf4: [], sf1: [], sf2: [], fin: null, third: null };
+      for (const m of Object.values(matches)) {
+        if (m.stage === 'QF1') grouped.qf1.push(m);
+        else if (m.stage === 'QF2') grouped.qf2.push(m);
+        else if (m.stage === 'QF3') grouped.qf3.push(m);
+        else if (m.stage === 'QF4') grouped.qf4.push(m);
+        else if (m.stage === 'SF1') grouped.sf1.push(m);
+        else if (m.stage === 'SF2') grouped.sf2.push(m);
+        else if (m.stage === 'FINAL' && !grouped.fin) grouped.fin = m;
+        else if (m.stage === '3RD' && !grouped.third) grouped.third = m;
+      }
+
       // Quarter-Finals
-      const qf1 = Object.values(matches).filter(m => m.stage === 'QF1');
-      const qf2 = Object.values(matches).filter(m => m.stage === 'QF2');
-      const qf3 = Object.values(matches).filter(m => m.stage === 'QF3');
-      const qf4 = Object.values(matches).filter(m => m.stage === 'QF4');
+      const qf1 = grouped.qf1;
+      const qf2 = grouped.qf2;
+      const qf3 = grouped.qf3;
+      const qf4 = grouped.qf4;
       const hasQF = qf1.length > 0 || qf2.length > 0 || qf3.length > 0 || qf4.length > 0;
 
       // Semi-Finals
-      const sf1 = Object.values(matches).filter(m => m.stage === 'SF1');
-      const sf2 = Object.values(matches).filter(m => m.stage === 'SF2');
+      const sf1 = grouped.sf1;
+      const sf2 = grouped.sf2;
 
       // Finals
-      const fin = Object.values(matches).find(m => m.stage === 'FINAL') || { home: 'TBD', away: 'TBD', result: '', pending: true };
-      const third = Object.values(matches).find(m => m.stage === '3RD') || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      const fin = grouped.fin || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      const third = grouped.third || { home: 'TBD', away: 'TBD', result: '', pending: true };
 
       // Get first match from array or create TBD
       const getMatch = (arr) => arr.length > 0 ? arr[0] : { home: 'TBD', away: 'TBD', result: '', pending: true };

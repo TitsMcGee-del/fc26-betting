@@ -5266,7 +5266,14 @@
       const [h, a] = score.split('-').map(Number);
       const actual = h > a ? '1' : h < a ? '2' : 'X';
 
-      // Loop users
+      // Performance Optimization: Two-Pass Strategy to eliminate N+1 queries.
+      // Expected Impact: Reduces N+1 sequential database reads (O(N) to O(1) batched).
+      // First pass processes all parlays synchronously to avoid blocking loop execution.
+      // Winning parlays are collected and user credits fetched concurrently before updates.
+      const winningUsers = new Set();
+      const winningParlays = [];
+
+      // Pass 1: Sync logic for resolving parlays
       for (const [user, userParlays] of Object.entries(allParlays)) {
         for (const [pId, parlay] of Object.entries(userParlays)) {
           if (parlay.status !== 'pending') continue;
@@ -5288,9 +5295,6 @@
           }
 
           // If leg won, we need to check if ALL legs are now won
-          // We need to fetch current results for all other legs to be sure, 
-          // OR we can trust that 'pending' means we verify on every relevant update.
-          // Better: Verify all legs now.
           let allWon = true;
           for (const l of parlay.legs) {
             if (l.matchId === matchId) continue; // We know this one won
@@ -5301,34 +5305,41 @@
             const [lh, la] = m.result.split('-').map(Number);
             const lActual = lh > la ? '1' : lh < la ? '2' : 'X';
             if (l.outcome !== lActual) {
-              // This case implies a previous match was updated but parlay wasn't? 
-              // Should have been caught. Assume lost.
               updates[`parlays/${user}/${pId}/status`] = 'lost';
               allWon = false; break;
             }
           }
 
           if (allWon) {
-            updates[`parlays/${user}/${pId}/status`] = 'won';
-            updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
-            const payout = parlay.stake * parlay.totalOdds;
-
-            // Fetch user creds again in case multiple updates
-            // We can't do await here inside sync loop comfortably without careful batching, 
-            // but we can trust the previous read or just do a transaction. 
-            // Simple path: read updates from 'updates' obj if present? No.
-            // Just push a credit update.
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            let cur = userSnap.val() || 0;
-            // If we already have a credit update for this user in `updates`, use it
-            if (updates[`users/${user}/credits`]) cur = updates[`users/${user}/credits`];
-
-            updates[`users/${user}/credits`] = cur + payout;
-
-            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-            updates[`notifications/${user}/${notifKey}`] = `🎉 PARLAY WON! All legs correct - Payout: +${payout.toFixed(2)}`;
+            winningUsers.add(user);
+            winningParlays.push({ user, pId, parlay });
           }
         }
+      }
+
+      // Fetch credits concurrently for all winning users
+      const usersToFetch = Array.from(winningUsers);
+      const userCreditsSnapshots = await Promise.all(
+        usersToFetch.map(user => db.ref(`users/${user}/credits`).once('value'))
+      );
+
+      const userCredits = {};
+      usersToFetch.forEach((user, idx) => {
+        userCredits[user] = userCreditsSnapshots[idx].val() || 0;
+      });
+
+      // Pass 2: Calculate payouts using pre-fetched credits
+      for (const { user, pId, parlay } of winningParlays) {
+        updates[`parlays/${user}/${pId}/status`] = 'won';
+        updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
+        const payout = parlay.stake * parlay.totalOdds;
+
+        // Use accumulated updates or original credits
+        let cur = updates[`users/${user}/credits`] !== undefined ? updates[`users/${user}/credits`] : userCredits[user];
+        updates[`users/${user}/credits`] = cur + payout;
+
+        const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+        updates[`notifications/${user}/${notifKey}`] = `🎉 PARLAY WON! All legs correct - Payout: +${payout.toFixed(2)}`;
       }
 
       await db.ref().update(updates);

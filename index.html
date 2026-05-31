@@ -4455,20 +4455,28 @@
     }
 
     function renderBracketView(matches) {
+      // Optimization: Group match filtering into a single O(N) pass to reduce GC overhead
+      const qf1 = []; const qf2 = []; const qf3 = []; const qf4 = [];
+      const sf1 = []; const sf2 = [];
+      let finFound, thirdFound;
+
+      for (const m of Object.values(matches)) {
+        if (m.stage === 'QF1') qf1.push(m);
+        else if (m.stage === 'QF2') qf2.push(m);
+        else if (m.stage === 'QF3') qf3.push(m);
+        else if (m.stage === 'QF4') qf4.push(m);
+        else if (m.stage === 'SF1') sf1.push(m);
+        else if (m.stage === 'SF2') sf2.push(m);
+        else if (m.stage === 'FINAL' && !finFound) finFound = m;
+        else if (m.stage === '3RD' && !thirdFound) thirdFound = m;
+      }
+
       // Quarter-Finals
-      const qf1 = Object.values(matches).filter(m => m.stage === 'QF1');
-      const qf2 = Object.values(matches).filter(m => m.stage === 'QF2');
-      const qf3 = Object.values(matches).filter(m => m.stage === 'QF3');
-      const qf4 = Object.values(matches).filter(m => m.stage === 'QF4');
       const hasQF = qf1.length > 0 || qf2.length > 0 || qf3.length > 0 || qf4.length > 0;
 
-      // Semi-Finals
-      const sf1 = Object.values(matches).filter(m => m.stage === 'SF1');
-      const sf2 = Object.values(matches).filter(m => m.stage === 'SF2');
-
       // Finals
-      const fin = Object.values(matches).find(m => m.stage === 'FINAL') || { home: 'TBD', away: 'TBD', result: '', pending: true };
-      const third = Object.values(matches).find(m => m.stage === '3RD') || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      const fin = finFound || { home: 'TBD', away: 'TBD', result: '', pending: true };
+      const third = thirdFound || { home: 'TBD', away: 'TBD', result: '', pending: true };
 
       // Get first match from array or create TBD
       const getMatch = (arr) => arr.length > 0 ? arr[0] : { home: 'TBD', away: 'TBD', result: '', pending: true };

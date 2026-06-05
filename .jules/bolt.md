@@ -1,3 +1,7 @@
 ## 2024-05-24 - [Input Event Optimization]
 **Learning:** In vanilla JS apps without a virtual DOM, re-rendering entire lists (via `innerHTML`) on high-frequency events like `input` causes significant layout thrashing.
 **Action:** Always decouple calculation logic from rendering logic. Ensure `oninput` handlers only update specific text nodes, not rebuild parent containers.
+
+## 2025-06-05 - [Render Loop Array Iteration Optimization]
+**Learning:** Consolidating multiple array iterations (like chained `.filter()`, `.map()`, or sequential `.find()`) into a single `for` or `for...of` loop significantly reduces garbage collection and CPU overhead in O(N) operations inside high-frequency render loops. However, this grouping optimization must only be applied to read-only views (like `renderBracketView`); applying it to functions that mutate state between reads (like `checkBracketProgression`) causes functional regressions. When replacing `.find()`, always include an existence check (e.g., `if (condition && !targetObj) targetObj = item`) to correctly mimic its behavior.
+**Action:** Before optimizing array iterations into a single pass, verify the original logic does not depend on state mutations occurring between the original individual iterations. For read-only calculations, always favor a single-pass loop over multiple chained/sequential array methods to avoid performance bottlenecks.

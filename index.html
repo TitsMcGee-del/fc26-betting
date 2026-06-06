@@ -5583,15 +5583,25 @@
           const allBets = betsSnap.val() || {};
           const updates = {};
 
+          // Filter winners to fetch credits in parallel to avoid N+1 query bottleneck
+          const winners = [];
+          for (const [user, bet] of Object.entries(allBets)) {
+            if (bet.teamId === winnerId) winners.push({ user, bet });
+          }
+
+          // Fetch only winners' credits concurrently
+          const userCredits = {};
+          await Promise.all(winners.map(async ({ user }) => {
+            const userSnap = await db.ref(`users/${user}/credits`).once('value');
+            userCredits[user] = userSnap.val() || 0;
+          }));
+
           for (const [user, bet] of Object.entries(allBets)) {
             const isWinner = bet.teamId === winnerId;
             const payout = isWinner ? bet.stake * parseFloat(bet.odds) : 0;
 
-            // Get user credits
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const currentCredits = userSnap.val() || 0;
-
             if (isWinner) {
+              const currentCredits = userCredits[user];
               updates[`users/${user}/credits`] = currentCredits + payout;
               const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
               updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;

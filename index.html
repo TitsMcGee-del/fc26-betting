@@ -5583,18 +5583,15 @@
           const allBets = betsSnap.val() || {};
           const updates = {};
 
+          // ⚡ Bolt Optimization: Filter winners and avoid N+1 queries for losers
+          const winners = [];
+
           for (const [user, bet] of Object.entries(allBets)) {
             const isWinner = bet.teamId === winnerId;
             const payout = isWinner ? bet.stake * parseFloat(bet.odds) : 0;
 
-            // Get user credits
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const currentCredits = userSnap.val() || 0;
-
             if (isWinner) {
-              updates[`users/${user}/credits`] = currentCredits + payout;
-              const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-              updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;
+              winners.push({ user, payout, bet });
             } else {
               const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
               updates[`notifications/${user}/${notifKey}`] = `Outright bet lost. ${winnerTeam.name} won the tournament.`;
@@ -5610,6 +5607,19 @@
               settledAt: Date.now()
             };
           }
+
+          // Parallel fetch only for winners
+          const creditSnaps = await Promise.all(
+            winners.map(w => db.ref(`users/${w.user}/credits`).once('value'))
+          );
+
+          winners.forEach((w, index) => {
+            const currentCredits = creditSnaps[index].val() || 0;
+            updates[`users/${w.user}/credits`] = currentCredits + w.payout;
+
+            const notifKey = firebase.database().ref(`notifications/${w.user}`).push().key;
+            updates[`notifications/${w.user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${w.payout.toFixed(2)}`;
+          });
 
           // Clear active bets and close market
           updates['outright_bets'] = null;

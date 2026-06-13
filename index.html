@@ -4265,27 +4265,35 @@
         const allBets = betsSnap.val() || {};
         const updates = {};
 
-        for (const [user, userBets] of Object.entries(allBets)) {
-          if (userBets[matchId]) {
-            const bet = userBets[matchId];
-            const [h, a] = result.split('-').map(Number);
-            const actual = h > a ? '1' : h < a ? '2' : 'X';
-            const win = bet.outcome === actual;
-            const payout = win ? bet.stake * bet.odd : bet.stake;
-            const profit = payout - bet.stake;
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const cur = userSnap.val() || 0;
-            updates[`users/${user}/credits`] = cur + payout;
-            updates[`history/${user}/${matchId}`] = { ...bet, win, profit, result };
-            updates[`bets/${user}/${matchId}`] = null;
+        // Bolt Optimization: Pre-fetch all needed user credits concurrently to avoid N+1 queries
+        const usersWithBets = Object.keys(allBets).filter(u => allBets[u][matchId]);
+        const creditsSnaps = await Promise.all(
+          usersWithBets.map(u => db.ref(`users/${u}/credits`).once('value'))
+        );
+        const creditsMap = {};
+        usersWithBets.forEach((u, idx) => {
+          creditsMap[u] = creditsSnaps[idx].val() || 0;
+        });
 
-            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-            const match = globalMatches[matchId];
-            const notifMsg = win
-              ? `✅ WON! ${match.home} vs ${match.away} - Payout: +${payout.toFixed(2)}`
-              : `❌ LOST! ${match.home} vs ${match.away} - Stake lost: ${bet.stake}`;
-            updates[`notifications/${user}/${notifKey}`] = notifMsg;
-          }
+        for (const user of usersWithBets) {
+          const bet = allBets[user][matchId];
+          const [h, a] = result.split('-').map(Number);
+          const actual = h > a ? '1' : h < a ? '2' : 'X';
+          const win = bet.outcome === actual;
+          const payout = win ? bet.stake * bet.odd : bet.stake;
+          const profit = payout - bet.stake;
+
+          const cur = creditsMap[user];
+          updates[`users/${user}/credits`] = cur + payout;
+          updates[`history/${user}/${matchId}`] = { ...bet, win, profit, result };
+          updates[`bets/${user}/${matchId}`] = null;
+
+          const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+          const match = globalMatches[matchId];
+          const notifMsg = win
+            ? `✅ WON! ${match.home} vs ${match.away} - Payout: +${payout.toFixed(2)}`
+            : `❌ LOST! ${match.home} vs ${match.away} - Stake lost: ${bet.stake}`;
+          updates[`notifications/${user}/${notifKey}`] = notifMsg;
         }
 
         if (Object.keys(updates).length > 0) {

@@ -5583,30 +5583,60 @@
           const allBets = betsSnap.val() || {};
           const updates = {};
 
+          // ⚡ Bolt Optimization: Prevent N+1 database queries
+          // Filter outright_bets into winners and losers to avoid unnecessary database I/O.
+          // Then fetch credits concurrently only for winning users, reducing network latency.
+          const winningBets = [];
+          const losingBets = [];
+
           for (const [user, bet] of Object.entries(allBets)) {
-            const isWinner = bet.teamId === winnerId;
-            const payout = isWinner ? bet.stake * parseFloat(bet.odds) : 0;
-
-            // Get user credits
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const currentCredits = userSnap.val() || 0;
-
-            if (isWinner) {
-              updates[`users/${user}/credits`] = currentCredits + payout;
-              const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-              updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;
+            if (bet.teamId === winnerId) {
+              winningBets.push({ user, bet });
             } else {
-              const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-              updates[`notifications/${user}/${notifKey}`] = `Outright bet lost. ${winnerTeam.name} won the tournament.`;
+              losingBets.push({ user, bet });
             }
+          }
 
-            // Move to history
+          // Fetch only winning user credits concurrently
+          const winningUserIds = winningBets.map(b => b.user);
+          const creditPromises = winningUserIds.map(user => db.ref(`users/${user}/credits`).once('value'));
+          const creditSnaps = await Promise.all(creditPromises);
+
+          const userCredits = {};
+          winningUserIds.forEach((user, index) => {
+            userCredits[user] = creditSnaps[index].val() || 0;
+          });
+
+          // Process winning bets
+          for (const { user, bet } of winningBets) {
+            const payout = bet.stake * parseFloat(bet.odds);
+
+            updates[`users/${user}/credits`] = userCredits[user] + payout;
+
+            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+            updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;
+
             updates[`outright_history/${user}/${Date.now()}`] = {
               ...bet,
               winner: winnerId,
               winnerName: winnerTeam.name,
-              won: isWinner,
-              payout: isWinner ? payout : 0,
+              won: true,
+              payout: payout,
+              settledAt: Date.now()
+            };
+          }
+
+          // Process losing bets
+          for (const { user, bet } of losingBets) {
+            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+            updates[`notifications/${user}/${notifKey}`] = `Outright bet lost. ${winnerTeam.name} won the tournament.`;
+
+            updates[`outright_history/${user}/${Date.now()}`] = {
+              ...bet,
+              winner: winnerId,
+              winnerName: winnerTeam.name,
+              won: false,
+              payout: 0,
               settledAt: Date.now()
             };
           }

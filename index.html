@@ -3579,8 +3579,12 @@
       if (!confirm(`Generate ${legs}-leg matches for A, B, C, D (Excluding E)?`)) return;
 
       // Check existing matches to prevent duplicates
+      // ⚡ Bolt: Eliminate O(n) array scan in O(n^2) nested loop by building an O(1) Set lookup
+      const existingMatches = new Set(
+        Object.values(globalMatches || {}).map(m => `${m.homeId}-${m.awayId}`)
+      );
       const checkExists = (hId, aId) => {
-        return Object.values(globalMatches || {}).some(m => m.homeId === hId && m.awayId === aId);
+        return existingMatches.has(`${hId}-${aId}`);
       };
 
       const grouped = {};
@@ -4049,28 +4053,46 @@
       await db.ref(`matches/${id}/result`).set(res);
       const betsSnap = await db.ref('bets').once('value');
       const allBets = betsSnap.val() || {};
+
+      // ⚡ Bolt: Eliminate N+1 query by collecting users and fetching credits concurrently
+      const usersToFetch = Object.keys(allBets).filter(user => allBets[user][id]);
+      const creditSnaps = await Promise.all(
+        usersToFetch.map(user => db.ref(`users/${user}/credits`).once('value'))
+      );
+
+      const userCredits = {};
+      usersToFetch.forEach((user, idx) => {
+        userCredits[user] = creditSnaps[idx].val() || 0;
+      });
+
       const updates = {};
-      for (const [user, userBets] of Object.entries(allBets)) {
-        if (userBets[id]) {
-          const bet = userBets[id];
-          const [h, a] = res.split('-').map(Number);
-          const actual = h > a ? '1' : h < a ? '2' : 'X';
-          const win = bet.outcome === actual;
-          const payout = win ? bet.stake * bet.odd : bet.stake;
-          const profit = payout - bet.stake;
-          const userSnap = await db.ref(`users/${user}/credits`).once('value');
-          const cur = userSnap.val() || 0;
-          updates[`users/${user}/credits`] = cur + payout;
-          updates[`history/${user}/${id}`] = { ...bet, win, profit, result: res };
-          updates[`bets/${user}/${id}`] = null;
-          const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-          const notifMsg = win
-            ? `✅ WON! ${globalMatches[id].home} vs ${globalMatches[id].away} - Payout: +${payout.toFixed(2)}`
-            : `❌ LOST! ${globalMatches[id].home} vs ${globalMatches[id].away} - Stake lost: ${bet.stake}`;
-          updates[`notifications/${user}/${notifKey}`] = notifMsg;
+      for (const user of usersToFetch) {
+        const bet = allBets[user][id];
+        const [h, a] = res.split('-').map(Number);
+        const actual = h > a ? '1' : h < a ? '2' : 'X';
+        const win = bet.outcome === actual;
+        const payout = win ? bet.stake * bet.odd : bet.stake;
+        const profit = payout - bet.stake;
+
+        let cur = userCredits[user];
+        if (updates[`users/${user}/credits`] !== undefined) {
+           cur = updates[`users/${user}/credits`];
         }
+
+        updates[`users/${user}/credits`] = cur + payout;
+        updates[`history/${user}/${id}`] = { ...bet, win, profit, result: res };
+        updates[`bets/${user}/${id}`] = null;
+
+        const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+        const notifMsg = win
+          ? `✅ WON! ${globalMatches[id].home} vs ${globalMatches[id].away} - Payout: +${payout.toFixed(2)}`
+          : `❌ LOST! ${globalMatches[id].home} vs ${globalMatches[id].away} - Stake lost: ${bet.stake}`;
+        updates[`notifications/${user}/${notifKey}`] = notifMsg;
       }
-      await db.ref().update(updates);
+
+      if (Object.keys(updates).length > 0) {
+        await db.ref().update(updates);
+      }
 
       // Check Parlays
       try {
@@ -4263,29 +4285,42 @@
 
         const betsSnap = await db.ref('bets').once('value');
         const allBets = betsSnap.val() || {};
+
+        // ⚡ Bolt: Eliminate N+1 query by collecting users and fetching credits concurrently
+        const usersToFetch = Object.keys(allBets).filter(user => allBets[user][matchId]);
+        const creditSnaps = await Promise.all(
+          usersToFetch.map(user => db.ref(`users/${user}/credits`).once('value'))
+        );
+
+        const userCredits = {};
+        usersToFetch.forEach((user, idx) => {
+          userCredits[user] = creditSnaps[idx].val() || 0;
+        });
+
         const updates = {};
+        for (const user of usersToFetch) {
+          const bet = allBets[user][matchId];
+          const [h, a] = result.split('-').map(Number);
+          const actual = h > a ? '1' : h < a ? '2' : 'X';
+          const win = bet.outcome === actual;
+          const payout = win ? bet.stake * bet.odd : bet.stake;
+          const profit = payout - bet.stake;
 
-        for (const [user, userBets] of Object.entries(allBets)) {
-          if (userBets[matchId]) {
-            const bet = userBets[matchId];
-            const [h, a] = result.split('-').map(Number);
-            const actual = h > a ? '1' : h < a ? '2' : 'X';
-            const win = bet.outcome === actual;
-            const payout = win ? bet.stake * bet.odd : bet.stake;
-            const profit = payout - bet.stake;
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const cur = userSnap.val() || 0;
-            updates[`users/${user}/credits`] = cur + payout;
-            updates[`history/${user}/${matchId}`] = { ...bet, win, profit, result };
-            updates[`bets/${user}/${matchId}`] = null;
-
-            const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
-            const match = globalMatches[matchId];
-            const notifMsg = win
-              ? `✅ WON! ${match.home} vs ${match.away} - Payout: +${payout.toFixed(2)}`
-              : `❌ LOST! ${match.home} vs ${match.away} - Stake lost: ${bet.stake}`;
-            updates[`notifications/${user}/${notifKey}`] = notifMsg;
+          let cur = userCredits[user];
+          if (updates[`users/${user}/credits`] !== undefined) {
+             cur = updates[`users/${user}/credits`];
           }
+
+          updates[`users/${user}/credits`] = cur + payout;
+          updates[`history/${user}/${matchId}`] = { ...bet, win, profit, result };
+          updates[`bets/${user}/${matchId}`] = null;
+
+          const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
+          const match = globalMatches[matchId];
+          const notifMsg = win
+            ? `✅ WON! ${match.home} vs ${match.away} - Payout: +${payout.toFixed(2)}`
+            : `❌ LOST! ${match.home} vs ${match.away} - Stake lost: ${bet.stake}`;
+          updates[`notifications/${user}/${notifKey}`] = notifMsg;
         }
 
         if (Object.keys(updates).length > 0) {
@@ -5266,34 +5301,31 @@
       const [h, a] = score.split('-').map(Number);
       const actual = h > a ? '1' : h < a ? '2' : 'X';
 
-      // Loop users
+      // ⚡ Bolt: Eliminate N+1 query by collecting winning users and fetching credits concurrently
+      const winningUsers = new Set();
+
+      // Pass 1: Apply loss updates synchronously, identify winners
       for (const [user, userParlays] of Object.entries(allParlays)) {
         for (const [pId, parlay] of Object.entries(userParlays)) {
           if (parlay.status !== 'pending') continue;
 
-          // Does this parlay contain this match?
           const legIndex = parlay.legs.findIndex(l => l.matchId === matchId);
-          if (legIndex === -1) continue; // Not relevant
+          if (legIndex === -1) continue;
 
-          // Check if this leg lost
           const leg = parlay.legs[legIndex];
           if (leg.outcome !== actual) {
             updates[`parlays/${user}/${pId}/status`] = 'lost';
-            updates[`parlays/${user}/${pId}/lossMatch`] = matchId; // Track which match killed it
+            updates[`parlays/${user}/${pId}/lossMatch`] = matchId;
             updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
 
             const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
             updates[`notifications/${user}/${notifKey}`] = `❌ PARLAY LOST! Failed on ${globalMatches[matchId].home} vs ${globalMatches[matchId].away} - Stake lost: ${parlay.stake}`;
-            continue; // Parlay dead
+            continue;
           }
 
-          // If leg won, we need to check if ALL legs are now won
-          // We need to fetch current results for all other legs to be sure, 
-          // OR we can trust that 'pending' means we verify on every relevant update.
-          // Better: Verify all legs now.
           let allWon = true;
           for (const l of parlay.legs) {
-            if (l.matchId === matchId) continue; // We know this one won
+            if (l.matchId === matchId) continue;
             const m = globalMatches[l.matchId];
             if (!m || !m.result) {
               allWon = false; break;
@@ -5301,11 +5333,44 @@
             const [lh, la] = m.result.split('-').map(Number);
             const lActual = lh > la ? '1' : lh < la ? '2' : 'X';
             if (l.outcome !== lActual) {
-              // This case implies a previous match was updated but parlay wasn't? 
-              // Should have been caught. Assume lost.
               updates[`parlays/${user}/${pId}/status`] = 'lost';
               allWon = false; break;
             }
+          }
+
+          if (allWon) {
+            winningUsers.add(user);
+          }
+        }
+      }
+
+      // Pass 2: Fetch credits concurrently for all winning users
+      const usersArr = Array.from(winningUsers);
+      let userCredits = {};
+      if (usersArr.length > 0) {
+        const creditSnaps = await Promise.all(
+          usersArr.map(user => db.ref(`users/${user}/credits`).once('value'))
+        );
+        usersArr.forEach((user, idx) => {
+          userCredits[user] = creditSnaps[idx].val() || 0;
+        });
+      }
+
+      // Pass 3: Process winning parlays
+      for (const user of usersArr) {
+        const userParlays = allParlays[user];
+        for (const [pId, parlay] of Object.entries(userParlays)) {
+          if (parlay.status !== 'pending') continue;
+          const legIndex = parlay.legs.findIndex(l => l.matchId === matchId);
+          if (legIndex === -1) continue;
+
+          let allWon = true;
+          for (const l of parlay.legs) {
+             const m = globalMatches[l.matchId];
+             if (!m || !m.result) { allWon = false; break; }
+             const [lh, la] = (l.matchId === matchId ? score : m.result).split('-').map(Number);
+             const lActual = lh > la ? '1' : lh < la ? '2' : 'X';
+             if (l.outcome !== lActual) { allWon = false; break; }
           }
 
           if (allWon) {
@@ -5313,15 +5378,10 @@
             updates[`parlays/${user}/${pId}/settledAt`] = Date.now();
             const payout = parlay.stake * parlay.totalOdds;
 
-            // Fetch user creds again in case multiple updates
-            // We can't do await here inside sync loop comfortably without careful batching, 
-            // but we can trust the previous read or just do a transaction. 
-            // Simple path: read updates from 'updates' obj if present? No.
-            // Just push a credit update.
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            let cur = userSnap.val() || 0;
-            // If we already have a credit update for this user in `updates`, use it
-            if (updates[`users/${user}/credits`]) cur = updates[`users/${user}/credits`];
+            let cur = userCredits[user];
+            if (updates[`users/${user}/credits`] !== undefined) {
+               cur = updates[`users/${user}/credits`];
+            }
 
             updates[`users/${user}/credits`] = cur + payout;
 
@@ -5331,7 +5391,9 @@
         }
       }
 
-      await db.ref().update(updates);
+      if (Object.keys(updates).length > 0) {
+         await db.ref().update(updates);
+      }
     }
 
     // =====================================================
@@ -5583,15 +5645,27 @@
           const allBets = betsSnap.val() || {};
           const updates = {};
 
+          // ⚡ Bolt: Eliminate N+1 query by collecting winning users and fetching credits concurrently
+          const winningUsers = Object.keys(allBets).filter(user => allBets[user].teamId === winnerId);
+
+          const creditSnaps = await Promise.all(
+            winningUsers.map(user => db.ref(`users/${user}/credits`).once('value'))
+          );
+
+          const userCredits = {};
+          winningUsers.forEach((user, idx) => {
+            userCredits[user] = creditSnaps[idx].val() || 0;
+          });
+
           for (const [user, bet] of Object.entries(allBets)) {
             const isWinner = bet.teamId === winnerId;
             const payout = isWinner ? bet.stake * parseFloat(bet.odds) : 0;
 
-            // Get user credits
-            const userSnap = await db.ref(`users/${user}/credits`).once('value');
-            const currentCredits = userSnap.val() || 0;
-
             if (isWinner) {
+              let currentCredits = userCredits[user];
+              if (updates[`users/${user}/credits`] !== undefined) {
+                 currentCredits = updates[`users/${user}/credits`];
+              }
               updates[`users/${user}/credits`] = currentCredits + payout;
               const notifKey = firebase.database().ref(`notifications/${user}`).push().key;
               updates[`notifications/${user}/${notifKey}`] = `🏆 OUTRIGHT WIN! Your bet on ${winnerTeam.name} won! Payout: ${payout.toFixed(2)}`;
@@ -5615,7 +5689,9 @@
           updates['outright_bets'] = null;
           updates['outright_market/open'] = false;
 
-          await db.ref().update(updates);
+          if (Object.keys(updates).length > 0) {
+            await db.ref().update(updates);
+          }
           showNotification(`Outright market settled! Champion: ${winnerTeam.name}`);
         }
       );

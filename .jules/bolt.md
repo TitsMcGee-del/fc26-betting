@@ -1,3 +1,3 @@
-## 2024-05-24 - [Input Event Optimization]
-**Learning:** In vanilla JS apps without a virtual DOM, re-rendering entire lists (via `innerHTML`) on high-frequency events like `input` causes significant layout thrashing.
-**Action:** Always decouple calculation logic from rendering logic. Ensure `oninput` handlers only update specific text nodes, not rebuild parent containers.
+## 2024-11-20 - [O(n^2) Loop Optimization in Data Generation]
+**Learning:** Nested loops checking for existence via `Array.some()` on potentially large datasets (like `globalMatches`) cause massive CPU overhead and O(n^2) bottlenecks when run in `generateGroupMatches`.
+**Action:** When performing duplicate checks inside generation loops, pre-compute a `Set` representing existing state *outside* the loop to reduce lookups from O(n) to O(1), transforming the overall complexity from O(T^2 * M) to O(T^2 + M).

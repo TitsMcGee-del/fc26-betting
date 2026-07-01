@@ -3579,8 +3579,13 @@
       if (!confirm(`Generate ${legs}-leg matches for A, B, C, D (Excluding E)?`)) return;
 
       // Check existing matches to prevent duplicates
+      // ⚡ Bolt: Replace O(N) array scan with O(1) Set lookup
+      // Transforms generation from O(T^2 * M) to O(T^2 + M)
+      const existingMatchesSet = new Set(
+        Object.values(globalMatches || {}).map(m => `${m.homeId}_${m.awayId}`)
+      );
       const checkExists = (hId, aId) => {
-        return Object.values(globalMatches || {}).some(m => m.homeId === hId && m.awayId === aId);
+        return existingMatchesSet.has(`${hId}_${aId}`);
       };
 
       const grouped = {};

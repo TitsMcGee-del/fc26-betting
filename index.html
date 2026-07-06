@@ -3578,10 +3578,12 @@
     async function generateGroupMatches(legs) {
       if (!confirm(`Generate ${legs}-leg matches for A, B, C, D (Excluding E)?`)) return;
 
-      // Check existing matches to prevent duplicates
-      const checkExists = (hId, aId) => {
-        return Object.values(globalMatches || {}).some(m => m.homeId === hId && m.awayId === aId);
-      };
+      // ⚡ Bolt: Check existing matches to prevent duplicates with O(1) Set lookup
+      const existingMatchPairs = new Set();
+      for (const m of Object.values(globalMatches || {})) {
+        if (m.homeId && m.awayId) existingMatchPairs.add(m.homeId + '-' + m.awayId);
+      }
+      const checkExists = (hId, aId) => existingMatchPairs.has(hId + '-' + aId);
 
       const grouped = {};
       globalTeams.forEach(t => {
